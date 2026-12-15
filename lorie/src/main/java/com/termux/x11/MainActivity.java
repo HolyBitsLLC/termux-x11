@@ -150,13 +150,16 @@ public class MainActivity extends AppCompatActivity {
     private String tag = "";
     private boolean redirected;
 
+    /** Tag comes from the launch Intent's data: either the host of a "termux-x11-window://<tag>" URI, or a bare schemeless value ("-d <tag>") used as the tag directly. */
+    private static String extractTag(Intent intent) {
+        Uri docData = intent != null ? intent.getData() : null;
+        return docData != null && docData.getHost() != null ? docData.getHost()
+                : docData != null && docData.getScheme() == null ? docData.toString() : "";
+    }
+
     /** Redirects a tagged intent that landed on plain MainActivity to MainActivityTagged. Returns the parsed tag, or null if it relaunched. */
     private String relaunchAsTaggedIfNeeded(Intent intent, boolean finishSelf) {
-        // Tag comes from the launch Intent's data: either the host of a "termux-x11-window://<tag>"
-        // URI, or a bare schemeless value ("-d <tag>") used as the tag directly.
-        Uri docData = intent.getData();
-        String tag = docData != null && docData.getHost() != null ? docData.getHost()
-                : docData != null && docData.getScheme() == null ? docData.toString() : "";
+        String tag = extractTag(intent);
 
         if (tag.isEmpty() || this instanceof MainActivityTagged)
             return tag;
@@ -223,16 +226,52 @@ public class MainActivity extends AppCompatActivity {
 
     /** Launches (or switches to) the MainActivityTagged window for the given intent's data. */
     private void startTaggedActivity(Intent intent) {
-        intent.setClass(this, MainActivityTagged.class)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        String alias = TaskAppearance.requiredAliasClassName(intent, extractTag(intent));
+        if (alias != null)
+            intent.setClassName(this, alias);
+        else
+            intent.setClass(this, MainActivityTagged.class);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         startActivity(intent, freeformActivityOptions());
     }
 
     /** ActivityOptions requesting freeform windowing mode. */
     private static Bundle freeformActivityOptions() {
+        return freeformActivityOptions(null);
+    }
+
+    /** ActivityOptions requesting freeform windowing mode, optionally preserving task bounds. */
+    private static Bundle freeformActivityOptions(Rect bounds) {
         ActivityOptions opts = ActivityOptions.makeBasic();
+        if (bounds != null && !bounds.isEmpty())
+            opts.setLaunchBounds(bounds);
         nativeSetLaunchWindowingModeFreeform(opts);
         return opts.toBundle();
+    }
+
+    /**
+     * Relaunches a tagged window through its type-specific activity-alias so that systems which
+     * label tasks from activity info instead of TaskDescription show the right icon/label.
+     */
+    private boolean redirectToTaggedAliasIfNeeded(Intent intent, String tag) {
+        if (!(this instanceof MainActivityTagged))
+            return false;
+        String alias = TaskAppearance.requiredAliasClassName(intent, tag);
+        if (alias == null)
+            return false;
+        if (intent != null && intent.getComponent() != null
+                && alias.equals(intent.getComponent().getClassName()))
+            return false;
+
+        Rect bounds = null;
+        if (SDK_INT >= VERSION_CODES.R)
+            bounds = new Rect(getWindowManager().getCurrentWindowMetrics().getBounds());
+
+        Intent redirect = new Intent(intent).setClassName(this, alias);
+        redirect.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        finish();
+        startActivity(redirect, freeformActivityOptions(bounds));
+        return true;
     }
 
     /** The focused window, or any window that hasn't been garbage-collected yet, or null if none are alive. */
@@ -309,6 +348,11 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         tag = parsedTag;
+        if (redirectToTaggedAliasIfNeeded(getIntent(), tag)) {
+            redirected = true;
+            return;
+        }
+        TaskAppearance.apply(this, getIntent(), tag);
 
         instances.put(tag, new WeakReference<>(this));
 
@@ -417,6 +461,8 @@ public class MainActivity extends AppCompatActivity {
         super.onNewIntent(intent);
         setIntent(intent);
         relaunchAsTaggedIfNeeded(intent, false);
+        String newTag = extractTag(intent);
+        TaskAppearance.apply(this, intent, newTag.isEmpty() ? tag : newTag);
     }
 
     @Override
