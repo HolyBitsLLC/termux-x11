@@ -5,6 +5,10 @@
     ]>
 <resources>
     <string name="lorie_app_name">&TERMUX_X11_APP_NAME;</string>
+    <string name="task_label_personal">Personal desktop</string>
+    <string name="task_label_agents">Agents desktop</string>
+    <string name="task_label_cfa">CFA desktop</string>
+    <string name="task_label_stream">Streaming X11</string>
 
     <string name="not_connected">Not connected</string>
     <string name="no_server_signal">X server stalled</string>

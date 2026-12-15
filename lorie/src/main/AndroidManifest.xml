@@ -51,7 +51,8 @@
             android:name=".TaggedWindowActivity"
             android:targetActivity=".MainActivity$MainActivityTagged"
             android:exported="true"
-            android:label="Termux:X11 window"
+            android:icon="@drawable/task_ic_named_default"
+            android:label="@string/lorie_app_name"
             android:taskAffinity=""
             android:launchMode="standard"
             android:documentLaunchMode="always"
@@ -64,6 +65,61 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity-alias>
+        <!-- Type-specific aliases give each kind of tagged window its own icon and
+             label in recents on systems (such as One UI) that display the task's
+             activity info instead of its TaskDescription. -->
+        <activity-alias
+            android:name=".TaggedWindowPersonalActivity"
+            android:targetActivity=".MainActivity$MainActivityTagged"
+            android:exported="false"
+            android:icon="@drawable/task_ic_named_personal"
+            android:label="@string/task_label_personal"
+            android:taskAffinity=""
+            android:launchMode="standard"
+            android:documentLaunchMode="always"
+            android:resizeableActivity="true"
+            android:supportsPictureInPicture="true"
+            android:configChanges="fontScale|orientation|screenSize|keyboard|keyboardHidden|layoutDirection|locale|mcc|mnc|navigation|screenLayout|touchscreen|uiMode|smallestScreenSize|density"
+            android:windowSoftInputMode="stateHidden|adjustNothing" />
+        <activity-alias
+            android:name=".TaggedWindowAgentsActivity"
+            android:targetActivity=".MainActivity$MainActivityTagged"
+            android:exported="false"
+            android:icon="@drawable/task_ic_named_agents"
+            android:label="@string/task_label_agents"
+            android:taskAffinity=""
+            android:launchMode="standard"
+            android:documentLaunchMode="always"
+            android:resizeableActivity="true"
+            android:supportsPictureInPicture="true"
+            android:configChanges="fontScale|orientation|screenSize|keyboard|keyboardHidden|layoutDirection|locale|mcc|mnc|navigation|screenLayout|touchscreen|uiMode|smallestScreenSize|density"
+            android:windowSoftInputMode="stateHidden|adjustNothing" />
+        <activity-alias
+            android:name=".TaggedWindowCfaActivity"
+            android:targetActivity=".MainActivity$MainActivityTagged"
+            android:exported="false"
+            android:icon="@drawable/task_ic_named_cfa"
+            android:label="@string/task_label_cfa"
+            android:taskAffinity=""
+            android:launchMode="standard"
+            android:documentLaunchMode="always"
+            android:resizeableActivity="true"
+            android:supportsPictureInPicture="true"
+            android:configChanges="fontScale|orientation|screenSize|keyboard|keyboardHidden|layoutDirection|locale|mcc|mnc|navigation|screenLayout|touchscreen|uiMode|smallestScreenSize|density"
+            android:windowSoftInputMode="stateHidden|adjustNothing" />
+        <activity-alias
+            android:name=".TaggedWindowStreamActivity"
+            android:targetActivity=".MainActivity$MainActivityTagged"
+            android:exported="false"
+            android:icon="@drawable/task_ic_named_stream"
+            android:label="@string/task_label_stream"
+            android:taskAffinity=""
+            android:launchMode="standard"
+            android:documentLaunchMode="always"
+            android:resizeableActivity="true"
+            android:supportsPictureInPicture="true"
+            android:configChanges="fontScale|orientation|screenSize|keyboard|keyboardHidden|layoutDirection|locale|mcc|mnc|navigation|screenLayout|touchscreen|uiMode|smallestScreenSize|density"
+            android:windowSoftInputMode="stateHidden|adjustNothing" />
 
         <activity
             android:theme="@style/Theme.AppCompat.DayNight"
