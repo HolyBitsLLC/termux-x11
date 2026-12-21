@@ -62,12 +62,14 @@ jobs:
       with:
         name: termux-x11-default-debug
         path: ./lorie-app/build/outputs/apk/default/debug/termux-x11-default-debug.apk
+        retention-days: 7
 
     - name: Store sharedUid-debug APK
       uses: actions/upload-artifact@v7
       with:
         name: termux-x11-sharedUid-debug
         path: ./lorie-app/build/outputs/apk/sharedUid/debug/termux-x11-sharedUid-debug.apk
+        retention-days: 7
 
     - name: Store companion package
       uses: actions/upload-artifact@v7
@@ -76,12 +78,14 @@ jobs:
         path: |
           ./shell-loader/build/outputs/companion/termux-x11-*-all.deb
           ./shell-loader/build/outputs/companion/termux-x11-*-any.pkg.tar.xz
+        retention-days: 7
 
     - name: Store unstripped libraries with debug symbols
       uses: actions/upload-artifact@v7
       with:
         name: termux-x11-unstripped-libraries-for-ndk-stack
         path: ./lorie/build/intermediates/cxx/Debug/*
+        retention-days: 7
 
     - name: Update Nightly Release
       uses: andelf/nightly-release@main
