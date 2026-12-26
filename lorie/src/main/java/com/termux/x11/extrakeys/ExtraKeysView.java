@@ -473,6 +473,13 @@ public final class ExtraKeysView extends GridLayout {
         }
     }
 
+    public void resetSpecialButtons() {
+        for (SpecialButtonState state : mSpecialButtons.values()) {
+            state.setIsLocked(false);
+            state.setIsActive(false);
+        }
+    }
+
     public void startScheduledExecutors(View view, ExtraKeyButton buttonInfo, Button button) {
         stopScheduledExecutors();
         mLongPressCount = 0;
@@ -493,7 +500,7 @@ public final class ExtraKeysView extends GridLayout {
             if (state == null) return;
             if (mHandler == null)
                 mHandler = new Handler(Looper.getMainLooper());
-            mSpecialButtonsLongHoldRunnable = new SpecialButtonsLongHoldRunnable(state);
+            mSpecialButtonsLongHoldRunnable = new SpecialButtonsLongHoldRunnable(state, view, buttonInfo, button);
             mHandler.postDelayed(mSpecialButtonsLongHoldRunnable, mLongPressTimeout);
         }
     }
@@ -513,8 +520,15 @@ public final class ExtraKeysView extends GridLayout {
     public class SpecialButtonsLongHoldRunnable implements Runnable {
         public final SpecialButtonState mState;
 
-        public SpecialButtonsLongHoldRunnable(SpecialButtonState state) {
+        private final View mView;
+        private final ExtraKeyButton mButtonInfo;
+        private final Button mButton;
+
+        public SpecialButtonsLongHoldRunnable(SpecialButtonState state, View view, ExtraKeyButton buttonInfo, Button button) {
             mState = state;
+            mView = view;
+            mButtonInfo = buttonInfo;
+            mButton = button;
         }
 
         public void run() {
@@ -522,6 +536,7 @@ public final class ExtraKeysView extends GridLayout {
             mState.setIsLocked(!mState.isActive);
             mState.setIsActive(!mState.isActive);
             mLongPressCount++;
+            performExtraKeyButtonHapticFeedback(mView, mButtonInfo, mButton);
         }
     }
 

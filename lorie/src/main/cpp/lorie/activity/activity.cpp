@@ -243,9 +243,9 @@ int LorieViewResources::xcallback(int fd, int events) {
                         log(ERROR, "Could not allocate clipboard buffer");
                         return xcallback(fd, ALOOPER_EVENT_HANGUP);
                     }
-                    read(connFd, clipboard, e.clipboardSend.count);
+                    recv(connFd, clipboard, e.clipboardSend.count, MSG_WAITALL);
                     clipboard[e.clipboardSend.count] = 0;
-                    log(DEBUG, "Clipboard content (%zu symbols) is %s", strlen(clipboard), clipboard);
+                    log(DEBUG, "Received clipboard (%zu bytes)", strlen(clipboard));
                     jmethodID id = env->GetMethodID(env->GetObjectClass(thiz), "setClipboardText","(Ljava/lang/String;)V");
                     jobject bb = env->NewDirectByteBuffer(clipboard, strlen(clipboard));
                     jobject charset = env->CallStaticObjectMethod(Charset.self, Charset.forName, env->NewStringUTF("UTF-8"));
@@ -394,7 +394,7 @@ extern char* __progname;
 JNIEXPORT jint JNI_OnLoad(JavaVM *vm, __unused void *reserved) {
     JNIEnv* env;
 
-    if (!strcmp(__progname, "com.termux.x11")) {
+    if (!strcmp(__progname, APPLICATION_ID)) {
         // Redirects stderr to logcat.
         pthread_create([]{ static pthread_t t; return &t; }(), nullptr, +[](__unused void* cookie) -> void* {
             FILE *fp;

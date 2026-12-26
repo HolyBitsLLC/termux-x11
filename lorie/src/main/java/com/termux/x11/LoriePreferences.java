@@ -46,6 +46,7 @@ import androidx.preference.PreferenceFragmentCompat;
 import androidx.preference.Preference.OnPreferenceChangeListener;
 import androidx.preference.PreferenceScreen;
 import androidx.preference.SeekBarPreference;
+import androidx.preference.TwoStatePreference;
 
 import android.provider.Settings;
 import android.text.Spannable;
@@ -299,6 +300,7 @@ public class LoriePreferences extends AppCompatActivity implements PreferenceFra
             setSummary("adjustResolution", R.string.lorie_pref_summary_requiresExactOrCustom);
             setSummary("pauseKeyInterceptingWithEsc", R.string.lorie_pref_summary_requiresIntercepting);
             setSummary("scaleTouchpad", R.string.lorie_pref_summary_requiresTrackpadAndNative);
+            setSummary("adjustHeightForEK", R.string.lorie_pref_summary_followsReseed);
 
             if (!SamsungDexUtils.available())
                 setVisible("dexMetaKeyCapture", false);
@@ -311,6 +313,10 @@ public class LoriePreferences extends AppCompatActivity implements PreferenceFra
                 setVisible("transformCapturedPointer", false);
                 setVisible("capturedPointerSpeedFactor", false);
             }
+
+            // Below R there is no way to tell the soft keyboard is shown but does not overlap us.
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R)
+                setVisible("hideEKBarWithoutIme", false);
 
             boolean stylusAvailable = Arrays.stream(InputDevice.getDeviceIds())
                     .mapToObj(InputDevice::getDevice)
@@ -348,6 +354,17 @@ public class LoriePreferences extends AppCompatActivity implements PreferenceFra
                 p.setEnabled(value);
         }
 
+        // A locked switch shows what is in effect, without overwriting what the user has chosen.
+        private void lockSwitch(String key, boolean locked, boolean shownWhileLocked) {
+            TwoStatePreference p = findPreference(key);
+            if (p == null)
+                return;
+
+            p.setEnabled(!locked);
+            p.setPersistent(!locked);
+            p.setChecked(locked ? shownWhileLocked : prefs().keys.get(key).asBoolean().get());
+        }
+
         @SuppressWarnings("ConstantConditions")
         void updatePreferencesLayout() {
             if (getContext() == null)
@@ -365,19 +382,21 @@ public class LoriePreferences extends AppCompatActivity implements PreferenceFra
             setVisible("displayResolutionCustom", displayResMode.contentEquals("custom"));
 
             setEnabled("dexMetaKeyCapture", !prefs().enableAccessibilityServiceAutomatically.get());
-            setEnabled("enableAccessibilityServiceAutomatically", !prefs().dexMetaKeyCapture.get());
-            setEnabled("pauseKeyInterceptingWithEsc", prefs().dexMetaKeyCapture.get() ||
+            lockSwitch("pauseKeyInterceptingWithEsc", !(prefs().dexMetaKeyCapture.get() ||
                     prefs().enableAccessibilityServiceAutomatically.get() ||
-                    KeyInterceptor.isLaunched());
-            setEnabled("enableAccessibilityServiceAutomatically", prefs().enableAccessibilityServiceAutomatically.get() || KeyInterceptor.isLaunched());
+                    KeyInterceptor.isLaunched()), false);
+            setEnabled("enableAccessibilityServiceAutomatically", prefs().enableAccessibilityServiceAutomatically.get() ||
+                    (KeyInterceptor.isLaunched() && !prefs().dexMetaKeyCapture.get()));
             setEnabled("filterOutWinkey", prefs().enableAccessibilityServiceAutomatically.get() || KeyInterceptor.isLaunched());
 
             boolean displayStretchEnabled = "exact".contentEquals(prefs().displayResolutionMode.get()) || "custom".contentEquals(prefs().displayResolutionMode.get());
-            setEnabled("displayStretch", displayStretchEnabled);
-            setEnabled("adjustResolution", displayStretchEnabled);
+            lockSwitch("displayStretch", !displayStretchEnabled, false);
+            lockSwitch("adjustResolution", !displayStretchEnabled, false);
 
-            setEnabled("scaleTouchpad", "1".equals(prefs().touchMode.get()) && !"native".equals(prefs().displayResolutionMode.get()));
-            setEnabled("showMouseHelper", "1".equals(prefs().touchMode.get()));
+            lockSwitch("adjustHeightForEK", prefs().hideEKBarWithoutIme.get(), true);
+
+            lockSwitch("scaleTouchpad", !"1".equals(prefs().touchMode.get()) || "native".equals(prefs().displayResolutionMode.get()), false);
+            lockSwitch("showMouseHelper", !"1".equals(prefs().touchMode.get()), false);
 
             boolean requestNotificationPermissionVisible =
                     Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU

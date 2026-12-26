@@ -27,9 +27,11 @@ import android.util.AttributeSet;
 import android.util.Log;
 import android.util.Rational;
 import android.view.Choreographer;
+import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.Display;
 import android.view.Surface;
+import android.view.SurfaceControl;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.ViewGroup;
@@ -43,6 +45,7 @@ import android.view.inputmethod.SurroundingText;
 
 import androidx.annotation.Keep;
 import androidx.annotation.NonNull;
+import androidx.annotation.RequiresApi;
 import android.widget.FrameLayout;
 
 import androidx.core.math.MathUtils;
@@ -343,6 +346,9 @@ public class LorieView extends FrameLayout implements InputStub {
     private final HoleSurfaceView pictureView = new HoleSurfaceView(getContext());
     private final HoleSurfaceView cursorView = new HoleSurfaceView(getContext());
     private final int[] cursorState = new int[6];
+    private final int[] cursorLocation = new int[2];
+    private final Rect cursorCrop = new Rect(), cursorFrame = new Rect(), appliedCursorFrame = new Rect();
+    private final SurfaceControl.Transaction cursorTransaction = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? new SurfaceControl.Transaction() : null;
     private final Choreographer.FrameCallback cursorPlacer = new Choreographer.FrameCallback() {
         @Override public void doFrame(long frameTimeNanos) {
             placeCursor();
@@ -406,6 +412,8 @@ public class LorieView extends FrameLayout implements InputStub {
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+            requestUnbufferedDispatch(InputDevice.SOURCE_CLASS_POINTER | InputDevice.SOURCE_CLASS_TRACKBALL);
         Choreographer.getInstance().postFrameCallback(cursorPlacer);
     }
 
@@ -431,6 +439,12 @@ public class LorieView extends FrameLayout implements InputStub {
         updateViewport();
     }
 
+    /** Drops the layers a dead X server has left under the cursor surface. */
+    void recreateCursorSurface() {
+        removeView(cursorView);
+        addView(cursorView);
+    }
+
     private void placeCursor() {
         if (mNativeContext == 0 || inputSourceWidth <= 0.f || inputSourceHeight <= 0.f || !getCursorState(mNativeContext, cursorState))
             return;
@@ -446,6 +460,26 @@ public class LorieView extends FrameLayout implements InputStub {
         }
         cursorView.setTranslationX(Math.round(inputViewport.left + (cursorState[0] - cursorState[2] - inputSourceLeft) * scaleX));
         cursorView.setTranslationY(Math.round(inputViewport.top + (cursorState[1] - cursorState[3] - inputSourceTop) * scaleY));
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+            moveCursorSurface(w, h);
+    }
+
+    /** Applies the position SurfaceView may hold until the next frame of the window. */
+    @RequiresApi(Build.VERSION_CODES.R)
+    private void moveCursorSurface(int w, int h) {
+        SurfaceControl surface = cursorView.getSurfaceControl();
+        cursorView.getLocationInWindow(cursorLocation);
+        cursorCrop.set(0, 0, w, h);
+        cursorFrame.set(cursorCrop);
+        cursorFrame.offset(cursorLocation[0], cursorLocation[1]);
+        if (surface == null || !surface.isValid() || cursorFrame.equals(appliedCursorFrame))
+            return;
+
+        appliedCursorFrame.set(cursorFrame);
+        if (Build.VERSION.SDK_INT == Build.VERSION_CODES.R)
+            pictureView.invalidate();
+        else
+            cursorTransaction.setGeometry(surface, cursorCrop, cursorFrame, Surface.ROTATION_0).apply();
     }
 
     public void triggerCallback() {
@@ -619,7 +653,9 @@ public class LorieView extends FrameLayout implements InputStub {
         int drawH = availableH;
 
         // A floating window is given the aspect ratio of the picture, stretching it there is pointless.
-        if (dimensionsFrozen || !prefs.displayStretch.get()) {
+        String mode = prefs.displayResolutionMode.get();
+        boolean stretch = prefs.displayStretch.get() && ("exact".equals(mode) || "custom".equals(mode));
+        if (dimensionsFrozen || !stretch) {
             if (drawW > drawH * p.x / p.y)
                 drawW = drawH * p.x / p.y;
             else
@@ -676,6 +712,8 @@ public class LorieView extends FrameLayout implements InputStub {
     @Override
     public boolean dispatchKeyEventPreIme(KeyEvent event) {
         if (imeBuggyKeys.contains(event.getKeyCode())) {
+            keyReleaseHandler.removeMessages(event.getKeyCode());
+
             // IME does not handle/send events for some keys correctly correctly.
             // So we should send key release manually in the case if IME will not send it...
             // I.e. in the case of CTRL+Backspace IME does not send Backspace release event.
@@ -735,7 +773,7 @@ public class LorieView extends FrameLayout implements InputStub {
         // with an empty string, or the request is left unresolved.
         sendClipboardEvent(mNativeContext, text.getBytes(UTF_8));
         if (!text.isEmpty())
-            Log.d("CLIP", "sending clipboard contents: " + text);
+            Log.d("CLIP", "sending clipboard contents (" + text.length() + " chars)");
     }
 
     public void handleClipboardChange() {

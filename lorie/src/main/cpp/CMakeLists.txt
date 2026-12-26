@@ -16,11 +16,29 @@ include(CheckSymbolExists)
 include(CheckFunctionExists)
 include(CheckTypeSize)
 
-find_package(Python3 REQUIRED)
+# The NDK ships its own Python, python3/bin/python3 or python3/python.exe on Windows; any other one is a fallback
+find_program(PYTHON NAMES python3 python PATHS "${ANDROID_TOOLCHAIN_ROOT}/python3/bin" "${ANDROID_TOOLCHAIN_ROOT}/python3" NO_DEFAULT_PATH)
+find_program(PYTHON NAMES python3 python REQUIRED)
+if (CMAKE_HOST_WIN32)
+    include(FetchContent)
+    FetchContent_Declare(winflexbison
+            URL https://github.com/lexxmark/winflexbison/releases/download/v2.5.26/win_flex_bison-2.5.26.zip
+            URL_HASH SHA256=d6b348e63ef2a1101298ace92f70db4ce917af9ac85afd4e822bea9aa7f9e18a)
+    FetchContent_MakeAvailable(winflexbison)
+    set(BISON_EXECUTABLE "${winflexbison_SOURCE_DIR}/win_bison.exe")
+endif ()
 find_package(BISON REQUIRED)
 
+# On Windows it finds the patch of Git for Windows
+find_package(Patch REQUIRED)
+
+# Applies the patch unless it is applied already
 function(target_apply_patch patch_target d p)
-    execute_process(COMMAND "bash" "-c" "patch -p1 -d ${d} -i ${p} -R --dry-run > /dev/null 2>&1 || patch -p1 -N -d ${d} -i ${p} -r -")
+    execute_process(COMMAND "${Patch_EXECUTABLE}" -p1 -d "${d}" -i "${p}" -R -f --dry-run
+            RESULT_VARIABLE not_applied OUTPUT_QUIET ERROR_QUIET)
+    if (not_applied)
+        execute_process(COMMAND "${Patch_EXECUTABLE}" -p1 -N -d "${d}" -i "${p}" -r - COMMAND_ERROR_IS_FATAL ANY)
+    endif ()
 endfunction()
 
 set(test_compile_options
@@ -77,6 +95,6 @@ foreach (option ${test_compile_options})
 endforeach ()
 set(CMAKE_REQUIRED_QUIET ${CMAKE_REQUIRED_QUIET_OLD})
 
-foreach(project xorgproto fontenc md pixman tirpc xshmfence Xdmcp Xau Xfont2 xkbcomp xserver)
+foreach(project xorgproto fontenc md pixman xshmfence Xdmcp Xau Xfont2 xkbcomp xserver)
     include(recipes/${project}.cmake)
 endforeach()

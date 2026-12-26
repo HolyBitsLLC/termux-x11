@@ -21,6 +21,7 @@ enum {
 typedef struct {
     int32_t width, height, stride;
     uint8_t format, type;
+    bool rgbaContent;
     uint64_t id;
     AHardwareBuffer* _Nullable buffer;
     void* _Nullable data;
@@ -188,6 +189,25 @@ void LorieBuffer_bindTexture(LorieBuffer* _Nullable buffer);
 void LorieBuffer_uploadRows(LorieBuffer* _Nullable buffer, int y1, int y2);
 
 /**
+ * Probes how a dma-buf backed buffer can be sampled directly. Must be done on GL thread.
+ */
+void LorieBuffer_detectFdImport(void);
+
+/**
+ * Tells if LorieBuffer_attachToGL is expected to sample the buffer's memory instead of copying it.
+ *
+ * @param buffer the fd backed buffer.
+ */
+bool LorieBuffer_canImport(LorieBuffer* _Nullable buffer);
+
+/**
+ * Tells if the texture is filled by LorieBuffer_uploadRows.
+ *
+ * @param buffer
+ */
+bool LorieBuffer_needsUpload(LorieBuffer* _Nullable buffer);
+
+/**
  * Get the GL texture id the buffer is attached to (see LorieBuffer_attachToGL).
  * Returns 0 if the buffer was not attached to GL yet.
  *
@@ -203,6 +223,13 @@ unsigned int LorieBuffer_getGLTextureId(LorieBuffer* _Nullable buffer);
  * @return
  */
 bool LorieBuffer_isRgba(LorieBuffer* _Nullable buffer);
+
+/**
+ * Marks buffer as holding pixels in R, G, B, A byte order instead of the X server's B, G, R, X.
+ *
+ * @param buffer
+ */
+void LorieBuffer_setRgbaContent(LorieBuffer* _Nullable buffer);
 
 struct xorg_list;
 
@@ -257,6 +284,13 @@ void LorieBuffer_describeAHardwareBuffer(AHardwareBuffer* _Nonnull buffer, AHard
  * Releases a raw AHardwareBuffer, as obtained from LorieBuffer_recvAHardwareBufferHandleFromUnixSocket.
  */
 void LorieBuffer_releaseAHardwareBuffer(AHardwareBuffer* _Nonnull buffer);
+
+/**
+ * Waits for the implicit fence of an imported file descriptor-backed buffer.
+ *
+ * @param buffer the buffer to wait on
+ */
+void LorieBuffer_waitFence(LorieBuffer* _Nullable buffer);
 
 #undef STATIC_INLINE
 

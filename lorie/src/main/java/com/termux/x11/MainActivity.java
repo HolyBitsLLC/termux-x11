@@ -391,7 +391,7 @@ public class MainActivity extends AppCompatActivity {
         lorieParent.setOnTouchListener((v, e) -> {
             // Avoid batched MotionEvent objects and reduce potential latency.
             // For reference: https://developer.android.com/develop/ui/views/touch-and-input/stylus-input/advanced-stylus-features#rendering.
-            if (e.getAction() == MotionEvent.ACTION_DOWN)
+            if (SDK_INT < VERSION_CODES.R && e.getAction() == MotionEvent.ACTION_DOWN)
                 lorieParent.requestUnbufferedDispatch(e);
 
             return mInputHandler.handleTouchEvent(lorieParent, lorieView, e);
@@ -599,8 +599,8 @@ public class MainActivity extends AppCompatActivity {
         // availableRect only excludes the IME when Reseed is on, so clamp against it unconditionally too.
         result.bottom = Math.min(result.bottom, sharedParent.getHeight() - imeHeight);
 
-        // With adjustHeightForEK on, availableRect already excludes the bar's own space.
-        if (pager.getVisibility() == View.VISIBLE && !prefs.adjustHeightForEK.get()) {
+        // A bar reserving its own space is already excluded from availableRect.
+        if (pager.getVisibility() == View.VISIBLE && !isPagerReservingSpace()) {
             // getLayoutParams() is up to date immediately; getWidth()/getHeight() lag until the next layout pass.
             int barThickness = ((FrameLayout.LayoutParams) pager.getLayoutParams()).height;
             switch (getPagerPosition()) {
@@ -886,7 +886,7 @@ public class MainActivity extends AppCompatActivity {
         showMouseAuxButtons(prefs.showMouseHelper.get());
         showStylusAuxButtons(prefs.showStylusClickOverride.get());
 
-        getTerminalToolbarViewPager().setAlpha(isInPictureInPictureMode ? 0.f : prefs.adjustHeightForEK.get() ? 1.f : ((float) prefs.opacityEKBar.get())/100);
+        getTerminalToolbarViewPager().setAlpha(getPagerAlpha());
 
         lorieView.requestLayout();
         lorieView.invalidate();
@@ -962,7 +962,8 @@ public class MainActivity extends AppCompatActivity {
         final ViewPager pager = getTerminalToolbarViewPager();
         ViewGroup parent = (ViewGroup) pager.getParent();
 
-        boolean showNow = !isInPictureInPictureMode && getLorieView().connected() && prefs.showAdditionalKbd.get() && prefs.additionalKbdVisible.get();
+        boolean showNow = !isInPictureInPictureMode && getLorieView().connected() && prefs.showAdditionalKbd.get()
+                && prefs.additionalKbdVisible.get() && (imeShown || imeAnimating || !prefs.hideEKBarWithoutIme.get());
 
         pager.setVisibility(showNow ? View.VISIBLE : View.INVISIBLE);
 
@@ -976,7 +977,7 @@ public class MainActivity extends AppCompatActivity {
             parent.removeView(pager);
             parent.addView(pager, 0);
             if (mExtraKeys != null)
-                mExtraKeys.unsetSpecialKeys();
+                mExtraKeys.resetSpecialKeys();
         }
 
         setTerminalToolbarViewLayout();
@@ -1031,7 +1032,9 @@ public class MainActivity extends AppCompatActivity {
             }
             pager.setLayoutParams(layoutParams);
 
-            ekbarContentInset = prefs.adjustHeightForEK.get() && showNow ? layoutParams.height : 0;
+            // A bar which is only being animated away with the keyboard gives its space up at once.
+            boolean leaving = prefs.hideEKBarWithoutIme.get() && !imeShown;
+            ekbarContentInset = showNow && !leaving && isPagerReservingSpace() ? layoutParams.height : 0;
             applyContentInsets();
             makeSureHelpersAreVisibleAndInScreenBounds();
         });
@@ -1039,6 +1042,9 @@ public class MainActivity extends AppCompatActivity {
 
     private int ekbarContentInset = 0;
     private int imeHeight = 0;
+    private boolean imeShown = false;
+    private boolean imeAnimating = false;
+    private boolean imeToggled = false;
 
     private void applyContentInsets() {
         int pos = getPagerPosition();
@@ -1064,13 +1070,56 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    public void setImeHeight(int height) {
+    public void setIme(int height, boolean shown) {
+        boolean affectsExtraKeys = imeShown != shown && prefs.hideEKBarWithoutIme.get();
         // Reported on every insets dispatch, but relaying out the bar for it must not become a loop.
-        if (imeHeight == height)
+        if (imeHeight == height && imeShown == shown)
             return;
 
+        imeToggled |= imeShown != shown;
         imeHeight = height;
-        setTerminalToolbarViewLayout();
+        imeShown = shown;
+        // The animation offsets the bar from its final place, so it has to be there already.
+        applyContentInsets();
+        if (affectsExtraKeys)
+            setTerminalToolbarView();
+        else
+            setTerminalToolbarViewLayout();
+    }
+
+    public void startImeAnimation() {
+        imeAnimating = true;
+        imeToggled = false;
+    }
+
+    public void animateIme(int height, float fraction) {
+        ViewPager pager = getTerminalToolbarViewPager();
+        float offset = imeHeight - height;
+        // A bar which comes and goes with the keyboard also has to travel its own height.
+        if (imeToggled && prefs.hideEKBarWithoutIme.get()) {
+            float visibility = imeShown ? fraction : 1 - fraction;
+            offset += (1 - visibility) * pager.getLayoutParams().height;
+            pager.setAlpha(getPagerAlpha() * visibility);
+        }
+        pager.setTranslationY(getPagerPosition() == PAGER_POSITION_BOTTOM ? offset : 0);
+    }
+
+    public void endImeAnimation() {
+        imeAnimating = false;
+        getTerminalToolbarViewPager().setTranslationY(0);
+        if (!imeShown && prefs.hideEKBarWithoutIme.get())
+            setTerminalToolbarView();
+        getTerminalToolbarViewPager().setAlpha(getPagerAlpha());
+    }
+
+    // A bar tied to the keyboard follows the screen reseeding of the keyboard itself, so that
+    // the screen either keeps its size or is never covered by the bar.
+    private boolean isPagerReservingSpace() {
+        return prefs.hideEKBarWithoutIme.get() ? prefs.Reseed.get() : prefs.adjustHeightForEK.get();
+    }
+
+    private float getPagerAlpha() {
+        return isInPictureInPictureMode ? 0.f : isPagerReservingSpace() ? 1.f : ((float) prefs.opacityEKBar.get())/100;
     }
 
     public void toggleExtraKeys(boolean visible, boolean saveState) {
@@ -1316,7 +1365,7 @@ public class MainActivity extends AppCompatActivity {
         this.isInPictureInPictureMode = isInPictureInPictureMode;
         getLorieView().onPictureInPictureModeChanged(isInPictureInPictureMode);
         final ViewPager pager = getTerminalToolbarViewPager();
-        pager.setAlpha(isInPictureInPictureMode ? 0.f : prefs.adjustHeightForEK.get() ? 1.f : ((float) prefs.opacityEKBar.get())/100);
+        pager.setAlpha(getPagerAlpha());
         findViewById(R.id.mouse_buttons).setAlpha(isInPictureInPictureMode ? 0.f : 0.7f);
         findViewById(R.id.mouse_helper_visibility).setAlpha(isInPictureInPictureMode ? 0.f : 1.f);
         setTerminalToolbarView();
@@ -1343,10 +1392,11 @@ public class MainActivity extends AppCompatActivity {
         runOnUiThread(()-> {
             boolean connected = getLorieView().connected();
             lastServerHeartbeat = SystemClock.uptimeMillis();
-            if (!connected)
+            if (!connected) {
                 setCapturingEnabled(false);
-            else if (mExtraKeys != null)
-                mExtraKeys.unsetSpecialKeys();
+                getLorieView().setKeyboardVisible(false);
+            } else if (mExtraKeys != null)
+                mExtraKeys.resetSpecialKeys();
 
             // A picture-in-picture window has nothing to show without a client, and there is no way
             // back to the normal size from it, so the window is closed.
@@ -1362,9 +1412,10 @@ public class MainActivity extends AppCompatActivity {
             getLorieView().setVisibility(connected?View.VISIBLE:View.INVISIBLE);
 
             // We should recover connection in the case if file descriptor for some reason was broken...
-            if (!connected)
+            if (!connected) {
+                getLorieView().recreateCursorSurface();
                 tryConnect();
-            else
+            } else
                 getLorieView().setPointerIcon(PointerIcon.getSystemIcon(this, PointerIcon.TYPE_NULL));
 
             applyWindowSettings();

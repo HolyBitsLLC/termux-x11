@@ -295,6 +295,7 @@ bool Renderer::initGl() {
     glActiveTexture(GL_TEXTURE0);
     glGenTextures(1, &cursorTexture);
     glGenFramebuffers(1, &cursorFbo);
+    LorieBuffer_detectFdImport();
     return true;
 }
 
@@ -845,7 +846,7 @@ void Renderer::redrawLocked(bool* waitingForBuffers) {
         *waitingForBuffers = true;
     pthread_spin_unlock(&bufferLock);
     if (!buffer) {
-        log("Buffer %llu not found", rootWindowTextureID);
+        log("Buffer %llu not found", (unsigned long long) rootWindowTextureID);
         return;
     }
 
@@ -856,7 +857,7 @@ void Renderer::redrawLocked(bool* waitingForBuffers) {
     if (!expectedW || !expectedH || desc->height != expectedH ||
         (desc->width != alignedExpectedW && desc->width != expectedW)) {
         log("Buffer %llu is not of expected size, expecting %dx%d or %dx%d, got %dx%d",
-            rootWindowTextureID, alignedExpectedW, expectedH, expectedW, expectedH,
+            (unsigned long long) rootWindowTextureID, alignedExpectedW, expectedH, expectedW, expectedH,
             desc->width, desc->height);
         // Otherwise rendererShouldWait sees drawRequested or a pending cursor update and busy-spins
         // retrying this same mismatch instead of waiting for the buffer of the requested size.
@@ -945,7 +946,10 @@ void Renderer::redrawLocked(bool* waitingForBuffers) {
 
     LorieBuffer_bindTexture(buffer);
     if (desc->type == LORIEBUFFER_FD) {
-        uploadDamagedRows(buffer);
+        if (LorieBuffer_needsUpload(buffer))
+            uploadDamagedRows(buffer);
+        else
+            LorieBuffer_waitFence(buffer);
         xfactor = (float) desc->width/(float) desc->stride;
     }
     drawRegion(0, -1.f, -1.f, 1.f, 1.f,
@@ -955,7 +959,7 @@ void Renderer::redrawLocked(bool* waitingForBuffers) {
                LorieBuffer_isRgba(buffer));
     // glTexSubImage2D reads the pixels before it returns, so an fd-backed root is free for the X server
     // right after the upload and there is nothing to wait for. Other buffers are read by the GPU directly.
-    fence = desc->type == LORIEBUFFER_FD ? EGL_NO_SYNC_KHR : eglCreateSyncKHR(egl_display, EGL_SYNC_FENCE_KHR, nullptr);
+    fence = LorieBuffer_needsUpload(buffer) ?EGL_NO_SYNC_KHR :eglCreateSyncKHR(egl_display, EGL_SYNC_FENCE_KHR, nullptr);
     glFlush();
 
     // Wait until root window drawing is finished before giving control back to X server
@@ -989,6 +993,7 @@ void Renderer::redrawLocked(bool* waitingForBuffers) {
 void Renderer::uploadDamagedRows(LorieBuffer* buffer) {
     const LorieBuffer_Desc *desc = LorieBuffer_description(buffer);
     bool all = uploadedBufferId != desc->id;
+    bool wait = true;
     int start = -1;
 
     uploadedBufferId = desc->id;
@@ -996,9 +1001,13 @@ void Renderer::uploadDamagedRows(LorieBuffer* buffer) {
         uint64_t rows = __atomic_exchange_n(&damagedRows[word], 0, __ATOMIC_ACQUIRE) | (all ? ~0ULL : 0);
         for (int bit = 0, y = word * 64; bit < 64 && y < desc->height; bit++, y++) {
             bool damaged = rows & (1ULL << bit);
-            if (damaged && start < 0)
+            if (damaged && start < 0) {
+                if (wait) {
+                    LorieBuffer_waitFence(buffer);
+                    wait = false;
+                }
                 start = y;
-            else if (!damaged && start >= 0) {
+            } else if (!damaged && start >= 0) {
                 LorieBuffer_uploadRows(buffer, start, y);
                 start = -1;
             }
