@@ -46,7 +46,7 @@
             android:windowSoftInputMode="stateHidden|adjustNothing"
             android:exported="false" />
         <!-- Explicit entry point for callers that want a tagged window without
-             bringing the singleInstance desktop activity forward. -->
+             bringing the default desktop window forward. -->
         <activity-alias
             android:name=".TaggedWindowActivity"
             android:targetActivity=".MainActivity$MainActivityTagged"
